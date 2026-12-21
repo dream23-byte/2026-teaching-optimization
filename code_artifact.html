@@ -2990,6 +2990,11 @@
         }
 
         // ─── 渲染論壇 ────────────────────────────
+        function setPersonalTab(t) {
+            if (personalTab === t) return;
+            personalTab = t;
+            renderForum();
+        }
         function renderForum() {
             var grid = document.getElementById('forum-grid');
             if (!grid) return;
@@ -3020,7 +3025,7 @@
                 })();
                 var subs = [['mine','📝 我的議題'],['collected','📘 收藏'],['liked','❤️ 按讚']];
                 subBar.innerHTML = subs.map(function(s) {
-                    return '<button class="personal-tab-btn px-3 py-1.5 rounded-md text-xs font-bold ' + (personalTab === s[0] ? 'bg-primary text-dark' : 'text-gray-400 hover:text-white') + '" data-tab="' + s[0] + '">' + s[1] + '</button>';
+                    return '<button class="personal-tab-btn px-3 py-1.5 rounded-md text-xs font-bold ' + (personalTab === s[0] ? 'bg-primary text-dark' : 'text-gray-400 hover:text-white') + '" data-tab="' + s[0] + '" onclick="setPersonalTab(\'' + s[0] + '\')">' + s[1] + '</button>';
                 }).join('');
             }
 
@@ -3093,13 +3098,6 @@
                         writeToGAS({ action:'collectPost', row:row, userEmail:googleUser.email });
                         showToast('✅ 已收藏');
                     }
-                    renderForum();
-                });
-            });
-            // 個人區子頁籤切換
-            Array.from(document.querySelectorAll('.personal-tab-btn')).forEach(function(btn) {
-                btn.addEventListener('click', function() {
-                    personalTab = btn.getAttribute('data-tab');
                     renderForum();
                 });
             });
