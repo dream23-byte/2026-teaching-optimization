@@ -699,6 +699,19 @@
         // 混合模式：聊天可用 Groq/OpenAI，史料語意檢索（embedding）可另外使用 Gemini 金鑰
         var savedGeminiEmbedKey = localStorage.getItem('hlab_gemini_embed_key') || '';
         var embedKey = savedGeminiEmbedKey || (savedProvider === 'gemini' ? apiKey : '');
+        // 防呆：清除疑似誤貼的無效設定（金鑰過長／含空白或遮罩點「•」；provider 非已知服務也非網址）
+        (function () {
+            var badKey = savedKey && (savedKey.length > 128 || /\s/.test(savedKey) || savedKey.indexOf('•') > -1);
+            var badProvider = savedProvider && ['groq', 'gemini', 'openai'].indexOf(savedProvider) === -1 && !/^https?:\/\/\S+$/.test(savedProvider);
+            var badEmbed = savedGeminiEmbedKey && (savedGeminiEmbedKey.length > 128 || /\s/.test(savedGeminiEmbedKey) || savedGeminiEmbedKey.indexOf('•') > -1);
+            if (badKey) { localStorage.removeItem('hlab_ai_key'); savedKey = ''; apiKey = ''; }
+            if (badProvider) { localStorage.removeItem('hlab_ai_provider'); savedProvider = 'gemini'; }
+            if (badEmbed) { localStorage.removeItem('hlab_gemini_embed_key'); savedGeminiEmbedKey = ''; embedKey = ''; }
+            if (savedProvider === 'gemini' && !embedKey) embedKey = apiKey;
+            if (badKey || badProvider || badEmbed) {
+                setTimeout(function () { try { showToast('⚠️ 已自動清除無效的 API 設定，請點擊 ⚙️ 重新輸入金鑰'); } catch (e) {} }, 1200);
+            }
+        })();
         var semanticCache = {};
         
         // ✨ 【設定區】GAS 網頁應用（歷史沙龍後端）
@@ -2012,7 +2025,7 @@
                 aiChatHistory = [];
                 document.getElementById('chat-box').innerHTML = '';
                 appendMessage('AI', `系統已成功載入【${currentPersona.name}】設定。請從時空地圖點擊事件，選擇想要的探究模式，或直接輸入你想探討的議題。`);
-                if (!apiKey) document.getElementById('ai-key-note').classList.remove('hidden');
+                document.getElementById('ai-key-note').classList.toggle('hidden', !!apiKey);
             } else {
                 appendSystemMessage(`🔄 已切換至【${currentPersona.name}】模式。將延續剛才的歷史對話脈絡。`);
             }
@@ -2689,6 +2702,13 @@
             if (k.length <= 8) return '••••••••';
             return k.slice(0, 4) + '••••••••' + k.slice(-4);
         }
+        // 顯示用：provider 過長時只顯示網域或前 24 字，避免整篇誤貼文字出現在 toast／狀態列
+        function _dispProvider(p) {
+            if (!p) return '未設定';
+            if (p.length <= 24) return p;
+            try { var u = new URL(p); if (u.host) return u.host; } catch (e) {}
+            return p.slice(0, 24) + '…';
+        }
         function showApiKeyInput() {
             var modal = document.getElementById('api-key-modal');
             if (!modal) { _createApiKeyModal(); modal = document.getElementById('api-key-modal'); }
@@ -2702,7 +2722,7 @@
             document.getElementById('ak-key').placeholder = currentKey ? ('已設定：' + _maskKey(currentKey) + '（留空則保留）') : '貼上你的 API Key';
             document.getElementById('ak-embed').value = '';
             document.getElementById('ak-embed').placeholder = currentEmbed ? ('已設定：' + _maskKey(currentEmbed) + '（留空則保留）') : '（選填）AQ... / AIza...';
-            document.getElementById('ak-status').textContent = '目前聊天：' + currentProvider + ' / Key：' + (currentKey ? _maskKey(currentKey) : '未設定') + ' / Embedding：' + (currentEmbed ? _maskKey(currentEmbed) : '未設定');
+            document.getElementById('ak-status').textContent = '目前聊天：' + _dispProvider(currentProvider) + ' / Key：' + (currentKey ? _maskKey(currentKey) : '未設定') + ' / Embedding：' + (currentEmbed ? _maskKey(currentEmbed) : '未設定');
             document.getElementById('ak-clear-embed').checked = false;
             modal.classList.remove('hidden');
             modal.classList.add('flex');
@@ -2735,41 +2755,55 @@
                 else if (keyInput.startsWith('AIza') || keyInput.startsWith('AQ.')) provider = providerSel === 'custom' ? 'gemini' : provider;
                 else if (keyInput.startsWith('sk-') && providerSel !== 'custom') provider = 'openai';
             }
+            // 防呆：攔截誤貼整份文件等無效輸入（過長／含空白或含遮罩點「•」）
+            if (providerSel === 'custom' && !/^https?:\/\/\S+$/.test(provider)) {
+                alert('⚠️ 自訂 API Base URL 需以 http:// 或 https:// 開頭。\n欄位內容看起來不是網址，請檢查是否誤貼了其他文字。');
+                return;
+            }
+            if (keyInput && (keyInput.length > 128 || /\s/.test(keyInput) || keyInput.indexOf('•') > -1)) {
+                alert('⚠️ API Key 格式不正確（過長、含空白或含遮罩點「•」）。\n請只貼上金鑰本身，例如 gsk_ 開頭的一行字串。');
+                return;
+            }
             localStorage.setItem('hlab_ai_provider', provider);
             localStorage.setItem('hlab_ai_key', key);
             apiKey = key;
             var currentEmbed = localStorage.getItem('hlab_gemini_embed_key') || '';
             var embedInput = document.getElementById('ak-embed').value.trim();
             var clearEmbed = document.getElementById('ak-clear-embed').checked;
+            if (embedInput && (embedInput.length > 128 || /\s/.test(embedInput) || embedInput.indexOf('•') > -1)) {
+                alert('⚠️ Embedding Key 格式不正確（過長、含空白或含遮罩點「•」）。\n請只貼上金鑰本身，例如 AQ. 開頭的一行字串。');
+                return;
+            }
             if (provider === 'gemini') {
                 localStorage.removeItem('hlab_gemini_embed_key');
                 embedKey = key;
                 semanticCache = {};
-                showToast('✅ 已設定：' + provider + '（含語意檢索）');
+                showToast('✅ 已設定：' + _dispProvider(provider) + '（含語意檢索）');
             } else {
                 if (clearEmbed) {
                     localStorage.removeItem('hlab_gemini_embed_key');
                     embedKey = '';
                     semanticCache = {};
-                    showToast('✅ 已設定：' + provider + '（已清除 embedding key，僅關鍵字檢索）');
+                    showToast('✅ 已設定：' + _dispProvider(provider) + '（已清除 embedding key，僅關鍵字檢索）');
                 } else if (embedInput) {
                     localStorage.setItem('hlab_gemini_embed_key', embedInput);
                     embedKey = embedInput;
                     semanticCache = {};
-                    showToast('✅ 已設定：' + provider + ' 聊天 + Gemini 語意檢索');
+                    showToast('✅ 已設定：' + _dispProvider(provider) + ' 聊天 + Gemini 語意檢索');
                 } else {
                     embedKey = currentEmbed || '';
                     semanticCache = {};
-                    showToast(embedKey ? ('✅ 已設定：' + provider + ' 聊天 + Gemini 語意檢索（沿用原 key）') : ('✅ 已設定：' + provider + '（無 Gemini embedding，僅關鍵字檢索）'));
+                    showToast(embedKey ? ('✅ 已設定：' + _dispProvider(provider) + ' 聊天 + Gemini 語意檢索（沿用原 key）') : ('✅ 已設定：' + _dispProvider(provider) + '（無 Gemini embedding，僅關鍵字檢索）'));
                 }
             }
+            document.getElementById('ai-key-note').classList.add('hidden');
             closeApiKeyModal();
         }
         function _createApiKeyModal() {
             var div = document.createElement('div');
             div.id = 'api-key-modal';
             div.className = 'fixed inset-0 bg-black/70 hidden items-center justify-center z-[80] p-4';
-            div.innerHTML = '<div class="bg-gray-800 border border-gray-600 rounded-2xl w-full max-w-lg p-5 shadow-2xl" onclick="event.stopPropagation()">'
+            div.innerHTML = '<div class="bg-gray-800 border border-gray-600 rounded-2xl w-full max-w-lg max-h-[85vh] overflow-y-auto p-5 shadow-2xl" onclick="event.stopPropagation()">'
                 + '<div class="flex items-center justify-between mb-4">'
                 + '<h3 class="text-lg font-bold text-amber-400"><i class="fa-solid fa-key mr-2"></i>設定 AI API Key</h3>'
                 + '<button onclick="closeApiKeyModal()" class="text-gray-400 hover:text-white text-xl leading-none">&times;</button>'
